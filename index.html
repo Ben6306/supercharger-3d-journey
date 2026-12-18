@@ -1,0 +1,542 @@
+<!doctype html>
+<!-- 12/4~12/9 슈퍼차저 72곳 여정을 3D 지형 지도(MapLibre) 위에서 시간순으로 재생하는 애니메이션 -->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>슈퍼차저 5일 여정 3D · 72곳</title>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.css">
+<script src="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.js"></script>
+<style>
+  :root { --bg:#0f1115; --panel:rgba(18,20,26,.92); --line:#2a2e38; --text:#e8eaef; --dim:#8b91a0; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--text); font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Pretendard","Noto Sans KR",sans-serif; }
+  #app { display:grid; grid-template-columns:1fr 300px; height:100%; }
+  #map { height:100%; background:#0b0d10; }
+  aside { background:var(--panel); border-left:1px solid var(--line); display:flex; flex-direction:column; min-height:0; }
+  header { padding:16px 16px 12px; border-bottom:1px solid var(--line); }
+  h1 { font-size:15px; margin:0 0 4px; font-weight:600; }
+  .sub { color:var(--dim); font-size:12px; }
+  .clock { font-variant-numeric:tabular-nums; font-size:26px; font-weight:600; margin:10px 0 2px; letter-spacing:-.5px; }
+  .phase { font-size:12px; color:var(--dim); min-height:16px; }
+  .stats { display:grid; grid-template-columns:repeat(2,1fr); gap:8px; padding:12px 16px; border-bottom:1px solid var(--line); }
+  .stat b { display:block; font-size:18px; font-variant-numeric:tabular-nums; font-weight:600; }
+  .stat span { font-size:11px; color:var(--dim); }
+  .legend { display:flex; gap:10px; flex-wrap:wrap; padding:10px 16px; border-bottom:1px solid var(--line); font-size:11px; color:var(--dim); }
+  .legend i { display:inline-block; width:14px; height:3px; border-radius:2px; vertical-align:middle; margin-right:5px; }
+  #list { list-style:none; margin:0; padding:6px 0; overflow-y:auto; flex:1; min-height:0; }
+  #list li { display:grid; grid-template-columns:26px 1fr auto; gap:6px; align-items:center; padding:5px 16px; font-size:12px; color:#5d6372; cursor:pointer; }
+  #list li .no { font-variant-numeric:tabular-nums; text-align:right; }
+  #list li .t { font-variant-numeric:tabular-nums; font-size:11px; }
+  #list li.done { color:var(--text); }
+  #list li.done .no { color:var(--c); }
+  #list li.cur { background:rgba(255,255,255,.06); }
+  #list li.day { color:var(--dim); font-size:11px; cursor:default; padding-top:10px; grid-template-columns:1fr; }
+  #bar { position:absolute; left:12px; right:312px; bottom:14px; z-index:1000; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:10px 14px; display:flex; align-items:center; gap:12px; }
+  button { background:#22262f; color:var(--text); border:1px solid var(--line); border-radius:7px; height:32px; padding:0 12px; font-size:13px; cursor:pointer; font-family:inherit; }
+  button:hover { background:#2b303b; }
+  button.on { border-color:#5b6475; background:#2f3542; }
+  #play { width:44px; font-size:15px; }
+  #track { position:relative; flex:1; height:46px; margin-right:14px; }
+  #seek { position:absolute; inset:0; width:100%; margin:0; opacity:0; cursor:pointer; z-index:2; height:46px; }
+  #chart { position:absolute; inset:0; width:100%; height:100%; overflow:visible; }
+  .glbl { position:absolute; right:-24px; transform:translateY(-50%); font-size:9px; color:#5d6372; pointer-events:none; }
+  .tick { position:absolute; top:-2px; font-size:10px; color:var(--dim); white-space:nowrap; pointer-events:none; padding-left:5px; }
+  .tickline { position:absolute; top:0; bottom:0; width:1px; background:#3a404d; pointer-events:none; }
+  #head { position:absolute; top:-2px; bottom:-2px; width:2px; margin-left:-1px; background:#fff; border-radius:1px; box-shadow:0 0 6px rgba(255,255,255,.6); pointer-events:none; }
+  #socLbl:empty { display:none; }
+  #socLbl { position:absolute; left:1px; top:-22px; transform:translateX(-50%); background:#fff; color:#111; border-radius:5px; padding:1px 6px; font-size:11px; font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  #banner { position:absolute; left:calc((100% - 300px)/2); top:22px; transform:translateX(-50%); z-index:1000; background:var(--panel); border:1px solid var(--line); border-radius:999px; padding:8px 18px; font-size:14px; opacity:0; transition:opacity .4s; pointer-events:none; white-space:nowrap; }
+  .car { width:26px; height:26px; z-index:5; }
+  .maplibregl-popup-content { background:#181b22; color:var(--text); font-size:12px; line-height:1.55; padding:10px 14px; border-radius:8px; box-shadow:0 4px 14px rgba(0,0,0,.5); }
+  .maplibregl-popup-content b { font-size:13px; }
+  .maplibregl-popup-anchor-bottom .maplibregl-popup-tip { border-top-color:#181b22; }
+  .maplibregl-popup-anchor-top .maplibregl-popup-tip { border-bottom-color:#181b22; }
+  .maplibregl-popup-anchor-left .maplibregl-popup-tip { border-right-color:#181b22; }
+  .maplibregl-popup-anchor-right .maplibregl-popup-tip { border-left-color:#181b22; }
+  .maplibregl-popup-close-button { color:#999; }
+  .maplibregl-ctrl-group { background:#22262f; }
+  .maplibregl-ctrl-group button + button { border-top-color:#2a2e38; }
+  .maplibregl-ctrl-group button .maplibregl-ctrl-icon { filter:invert(1); }
+  .maplibregl-ctrl-attrib { background:rgba(18,20,26,.75) !important; color:#8b91a0; }
+  .maplibregl-ctrl-attrib a { color:#aab0bd; }
+  .car svg { width:26px; height:26px; display:block; filter:drop-shadow(0 0 5px rgba(255,255,255,.75)); }
+  .car path { fill:#fff; stroke:#0f1115; stroke-width:1.2; stroke-linejoin:round; }
+  #summary { position:absolute; inset:0; right:300px; z-index:1100; display:none; align-items:center; justify-content:center; background:rgba(10,12,16,.55); }
+  #summary .card { background:#14171d; border:1px solid var(--line); border-radius:14px; padding:22px 26px; width:min(440px,90%); }
+  #summary h2 { margin:0 0 12px; font-size:18px; }
+  #summary table { width:100%; border-collapse:collapse; font-size:12px; font-variant-numeric:tabular-nums; }
+  #summary td, #summary th { padding:5px 4px; border-bottom:1px solid var(--line); text-align:right; }
+  #summary td:first-child, #summary th:first-child { text-align:left; }
+  #summary th { color:var(--dim); font-weight:500; }
+  .pinwrap { width:0; height:0; }
+  .pin { position:absolute; left:0; top:0; transform:translate(-50%,-100%); display:flex; flex-direction:column; align-items:center; pointer-events:none; animation:pinDrop .55s cubic-bezier(.2,1.4,.4,1) both; }
+  .pin.out { animation:pinOut .6s ease forwards; }
+  .pin-label { background:rgba(14,16,21,.95); border:1px solid var(--c); color:#fff; border-radius:8px; padding:4px 9px; font-size:12.5px; font-weight:600; white-space:nowrap; box-shadow:0 4px 14px rgba(0,0,0,.5); margin-bottom:5px; }
+  .pin-label small { display:block; font-size:10.5px; font-weight:400; color:#aab0bd; margin-top:1px; }
+  .pin-label .no { color:var(--c); margin-right:4px; }
+  .pin-head { width:22px; height:22px; border-radius:50% 50% 50% 0; background:var(--c); transform:rotate(-45deg); display:flex; align-items:center; justify-content:center; box-shadow:0 2px 8px rgba(0,0,0,.6); }
+  .pin-head span { transform:rotate(45deg); font-size:11px; line-height:1; }
+  .pin-shadow { width:10px; height:4px; border-radius:50%; background:rgba(0,0,0,.55); margin-top:3px; }
+  @keyframes pinDrop { 0% { opacity:0; transform:translate(-50%,calc(-100% - 40px)); } 100% { opacity:1; transform:translate(-50%,-100%); } }
+  @keyframes pinOut { to { opacity:0; transform:translate(-50%,calc(-100% - 10px)); } }
+  @media (max-width: 760px) {
+    #app { grid-template-columns:1fr; grid-template-rows:calc(58% - 78px) 78px minmax(0, 1fr); }
+    aside { grid-row:3; border-left:0; border-top:1px solid var(--line); overflow:hidden; }
+    .legend { display:none; }
+    #bar { left:8px; right:8px; bottom:auto; top:calc(58% - 73px); }
+    #banner { left:50%; }
+    #summary { right:0; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="map"></div>
+  <aside>
+    <header>
+      <h1>슈퍼차저 5일 여정</h1>
+      <div class="sub">2026.12.4 – 12.9 · 모델 S 플레이드 · 연속 방문 기록</div>
+      <div class="clock" id="clock">12/4 (금) 09:33</div>
+      <div class="phase" id="phase"></div>
+    </header>
+    <div class="stats">
+      <div class="stat"><b id="sN">0</b><span>방문 / 72곳</span></div>
+      <div class="stat"><b id="sKm">0</b><span>누적 주행 km (주행계)</span></div>
+      <div class="stat"><b id="sKwh">0</b><span>충전량 kWh</span></div>
+      <div class="stat"><b id="sWon">0</b><span>충전 요금 원</span></div>
+    </div>
+    <div class="legend" id="legend"></div>
+    <ul id="list"></ul>
+  </aside>
+</div>
+<div id="bar">
+  <button id="play" title="재생/일시정지 (스페이스)">▶</button>
+  <div id="track"><svg id="chart" viewBox="0 0 1000 100" preserveAspectRatio="none"></svg><div id="head"><div id="socLbl"></div></div><input id="seek" type="range" min="0" max="1000" step="0.1" value="0" disabled></div>
+  <button id="speed" title="재생 속도">1×</button>
+  <button id="follow" class="on" title="자동 카메라 켜기/끄기 (지도를 직접 움직이면 4초 쉼)">자동 카메라</button>
+</div>
+<div id="banner"></div>
+<div id="summary"><div class="card" id="sumcard"></div></div>
+<script src="supercharger_journey_data.js"></script>
+<script>
+(function init() {
+  const DATA = window.JOURNEY_DATA, ML = window.maplibregl;
+  const fail = msg => { const el = document.getElementById('map'); if (el) el.innerHTML = '<div style="display:flex;flex-direction:column;gap:6px;align-items:center;justify-content:center;height:100%;color:#e8eaef;font-size:15px;padding:20px;text-align:center">' + msg + '</div>'; };
+  if (!DATA || !DATA.sessions || !DATA.legs) return fail('데이터 로드 실패<br><span style="font-size:12px;color:#8b91a0">supercharger_journey_data.js 파일이 같은 폴더에 있어야 합니다.</span>');
+  if (!ML) return fail('지도 라이브러리 로드 실패<br><span style="font-size:12px;color:#8b91a0">인터넷 연결을 확인해 주세요.</span>');
+
+const S = DATA.sessions, LG = DATA.legs, G = DATA.groups;
+const DOW = ['일','월','화','수','목','금','토'];
+const t = s => new Date(s).getTime();
+const MIN = 60000;
+const fmtClock = ms => { const d = new Date(ms + 9*3600000); return (d.getUTCMonth()+1)+'/'+d.getUTCDate()+' ('+DOW[d.getUTCDay()]+') '+String(d.getUTCHours()).padStart(2,'0')+':'+String(d.getUTCMinutes()).padStart(2,'0'); };
+const hm = s => s.slice(11,16);
+const won = n => n.toLocaleString('ko-KR');
+
+// ── 타임라인 (2D 버전과 같음): 긴 대기·1박은 압축, 하루 시작마다 'intro' 구간
+const INTRO_V = 45, INTRO_SEC = 3.2; // 인트로는 재생 속도와 상관없이 약 3.2초
+const segs = []; let vt = 0;
+const add = (type, i, realA, realB, vdur, extra={}) => { segs.push({type, i, realA, realB, va:vt, vb:vt+vdur, ...extra}); vt += vdur; };
+const intro = (g, i, at, reached, full, real) => add('intro', i, real, real, INTRO_V, {g, at, reached, full});
+intro(0, -1, 0, 0, false, t(S[0].start));
+for (let i = 0; i < S.length; i++) {
+  const a = S[i];
+  add('charge', i, t(a.start), t(a.end), Math.max(a.min, 2));
+  if (i === S.length - 1) break;
+  const leg = LG[i], b = S[i+1], gap = (t(b.start) - t(a.end)) / MIN, newDay = b.g !== a.g;
+  if (leg.overnight) { add('night', i, t(a.end), t(b.start), 40); if (newDay) intro(b.g, i, i+1, i+1, true, t(b.start)); continue; }
+  const drive = Math.min(gap, Math.max(leg.dur * 1.3, leg.dur + 3));
+  const idle = gap - drive;
+  if (idle > 1) add('idle', i, t(a.end), t(a.end) + idle*MIN, Math.min(idle, idle > 60 ? 25 : idle));
+  if (newDay) intro(b.g, i, i, i+1, false, t(b.start) - drive*MIN);
+  add('drive', i, t(b.start) - drive*MIN, t(b.start), drive);
+}
+const VT = vt;
+const segAt = v => segs.find(x => v < x.vb) || segs[segs.length - 1];
+const segG = sg => sg.type === 'intro' ? sg.g : (sg.type === 'charge' || sg.type === 'idle') ? S[sg.i].g : S[sg.i+1].g;
+// 배터리 %: 충전 중엔 soc0→soc1, 주행·1박 중엔 직전 soc1→다음 soc0 으로 선형 보간
+function socAt(sg, f) {
+  if (sg.type === 'charge') { const s = S[sg.i]; return s.soc0 + (s.soc1 - s.soc0) * f; }
+  if (sg.type === 'intro') { const s = S[sg.at]; return sg.reached > sg.at ? s.soc1 : s.soc0; }
+  if (sg.type === 'idle') return S[sg.i].soc1;
+  const a = S[sg.i], b = S[sg.i+1]; return a.soc1 + (b.soc0 - a.soc1) * f;
+}
+
+// ── 경로 길이 누적 (차 위치 보간용). 내부 좌표는 [위도, 경도], 지도에 넘길 때만 [경도, 위도]
+const hav = (p, q) => { const R=6371, toR=Math.PI/180, dLa=(q[0]-p[0])*toR, dLo=(q[1]-p[1])*toR; const s=Math.sin(dLa/2)**2+Math.cos(p[0]*toR)*Math.cos(q[0]*toR)*Math.sin(dLo/2)**2; return 2*R*Math.asin(Math.sqrt(s)); };
+for (const l of LG) { l.cum=[0]; for (let k=1;k<l.c.length;k++) l.cum.push(l.cum[k-1]+hav(l.c[k-1],l.c[k])); l.len=l.cum.at(-1)||1; }
+function along(l, f) {
+  const d = f * l.len; let lo=0, hi=l.cum.length-1;
+  while (hi-lo>1) { const m=(lo+hi)>>1; if (l.cum[m] < d) lo=m; else hi=m; }
+  const seg = l.cum[hi]-l.cum[lo] || 1, r = (d-l.cum[lo])/seg;
+  const p = [l.c[lo][0]+(l.c[hi][0]-l.c[lo][0])*r, l.c[lo][1]+(l.c[hi][1]-l.c[lo][1])*r];
+  return {p, k:hi};
+}
+const ll = c => [c[1], c[0]];
+// 방위각(북=0, 시계 방향): a, b = [위도, 경도]
+const brg = (a, b) => { const r = Math.PI/180, dl = (b[1]-a[1])*r; return Math.atan2(Math.sin(dl)*Math.cos(b[0]*r), Math.cos(a[0]*r)*Math.sin(b[0]*r) - Math.sin(a[0]*r)*Math.cos(b[0]*r)*Math.cos(dl)) / r; };
+const angDiff = (a, b) => ((((b - a) % 360) + 540) % 360) - 180;
+
+// ── 지도: MapLibre 벡터 지도 + 지형(3D) + 하늘
+const STYLE = 'https://tiles.openfreemap.org/styles/dark';
+const DEM = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
+const all = new ML.LngLatBounds(); S.forEach(s => all.extend([s.lon, s.lat]));
+const PAD_ALL = {top:60, bottom:110, left:30, right:30};
+const map = new ML.Map({container:'map', style:STYLE, bounds:all, fitBoundsOptions:{padding:PAD_ALL}, maxPitch:75,
+  attributionControl:{compact:true}, localIdeographFontFamily:"'Apple SD Gothic Neo','Noto Sans KR',sans-serif"});
+map.addControl(new ML.NavigationControl({visualizePitch:true}), 'top-left');
+const fitAll = () => { const c = map.cameraForBounds(all, {padding:fitPad(PAD_ALL)}); if (c) map.jumpTo({center:c.center, zoom:c.zoom, bearing:0, pitch:0}); };
+// 날짜별 범위 (인트로에서 그날 경로를 한 화면에 보여 줄 때 사용)
+const dayBounds = G.map((g, gi) => {
+  const b = new ML.LngLatBounds(); S.filter(s => s.g === gi).forEach(s => b.extend([s.lon, s.lat]));
+  LG.forEach(l => { if (!l.overnight && S[l.i+1].g === gi) l.c.forEach(c => b.extend(ll(c))); });
+  return b;
+});
+const legLL = LG.map(l => l.c.map(ll));
+const legProps = j => ({color: G[S[LG[j].i+1].g].color, ov: !!LG[j].overnight});
+const line = (coords, props, id) => ({type:'Feature', id, properties:props || {}, geometry:{type:'LineString', coordinates:coords}});
+const fc = features => ({type:'FeatureCollection', features});
+let ready = false;
+
+function setupLayers() {
+  const layers = map.getStyle().layers;
+  // 지명은 한글 우선
+  layers.forEach(l => { if (l.layout && l.layout['text-field'] && l.id !== 'highway_name_motorway') map.setLayoutProperty(l.id, 'text-field', ['coalesce', ['get', 'name:ko'], ['get', 'name']]); });
+  const firstSymbol = (layers.find(l => l.type === 'symbol') || {}).id;
+  // 경로선은 도로·철도선보다 위, 지명보다 아래 (이 스타일은 water_name 라벨이 도로보다 앞에 있어 firstSymbol을 쓰면 도로에 가려짐)
+  let lastRoad = -1; layers.forEach((l, i) => { if (l.type === 'line' && !/^boundary/.test(l.id)) lastRoad = i; });
+  const routeBefore = (layers.slice(lastRoad + 1).find(l => l.type === 'symbol') || {}).id;
+  // 지형·음영·하늘
+  map.addSource('dem', {type:'raster-dem', tiles:[DEM], encoding:'terrarium', tileSize:256, maxzoom:14, attribution:'지형 © Mapzen · AWS Terrain Tiles'});
+  map.addSource('dem-hs', {type:'raster-dem', tiles:[DEM], encoding:'terrarium', tileSize:256, maxzoom:14});
+  map.addLayer({id:'hillshade', type:'hillshade', source:'dem-hs', paint:{'hillshade-shadow-color':'#000000', 'hillshade-highlight-color':'#3b4250', 'hillshade-accent-color':'#14171d', 'hillshade-exaggeration':0.4}}, firstSymbol);
+  map.setTerrain({source:'dem', exaggeration:1.5});
+  map.setSky({'sky-color':'#0a0c11', 'horizon-color':'#1c2333', 'fog-color':'#0f1115', 'sky-horizon-blend':0.5, 'horizon-fog-blend':0.6, 'fog-ground-blend':0.3, 'atmosphere-blend':0});
+  // 전체 경로 미리보기 (인트로 때 feature-state hl 로 그날 경로 강조)
+  map.addSource('ghost', {type:'geojson', data: fc(LG.map((l, j) => line(legLL[j], legProps(j), j)))});
+  const HL = ['boolean', ['feature-state', 'hl'], false];
+  const ghostPaint = {'line-color':['case', HL, ['get', 'color'], '#ffffff'], 'line-opacity':['case', HL, 0.6, 0.12], 'line-width':['case', HL, 2.4, 1.2]};
+  const notOv = ['!=', ['get', 'ov'], true], isOv = ['==', ['get', 'ov'], true];
+  map.addLayer({id:'ghost', type:'line', source:'ghost', filter:notOv, layout:{'line-cap':'round', 'line-join':'round'}, paint:ghostPaint}, routeBefore);
+  map.addLayer({id:'ghost-ov', type:'line', source:'ghost', filter:isOv, paint:{...ghostPaint, 'line-dasharray':[2, 3]}}, routeBefore);
+  // 지나온 길(done: 끝난 구간 / active: 지금 달리는 구간) — 날짜 색 + 빛 번짐
+  for (const src of ['done', 'active']) {
+    map.addSource(src, {type:'geojson', data: fc([])});
+    map.addLayer({id:src + '-glow', type:'line', source:src, filter:notOv, layout:{'line-cap':'round', 'line-join':'round'}, paint:{'line-color':['get', 'color'], 'line-width':9, 'line-blur':7, 'line-opacity':0.35}}, routeBefore);
+    map.addLayer({id:src, type:'line', source:src, filter:notOv, layout:{'line-cap':'round', 'line-join':'round'}, paint:{'line-color':['get', 'color'], 'line-width':3, 'line-opacity':0.95}}, routeBefore);
+    map.addLayer({id:src + '-ov', type:'line', source:src, filter:isOv, paint:{'line-color':['get', 'color'], 'line-width':2.5, 'line-dasharray':[2, 2.5]}}, routeBefore);
+  }
+  // 차 뒤 빛 꼬리 (뒤쪽 투명 → 앞쪽 흰색)
+  map.addSource('comet', {type:'geojson', lineMetrics:true, data: fc([])});
+  map.addLayer({id:'comet', type:'line', source:'comet', layout:{'line-cap':'round', 'line-join':'round'}, paint:{'line-width':5, 'line-blur':1, 'line-gradient':['interpolate', ['linear'], ['line-progress'], 0, 'rgba(255,255,255,0)', 1, 'rgba(255,255,255,0.85)']}});
+  // 충전소 점 (feature-state: on 표시, r 반지름, white 반짝)
+  map.addSource('stations', {type:'geojson', data: fc(S.map((s, i) => ({type:'Feature', id:i, properties:{color:G[s.g].color}, geometry:{type:'Point', coordinates:[s.lon, s.lat]}})))});
+  map.addLayer({id:'stations', type:'circle', source:'stations', paint:{
+    'circle-radius':['coalesce', ['feature-state', 'r'], 5],
+    'circle-color':['case', ['boolean', ['feature-state', 'white'], false], '#ffffff', ['get', 'color']],
+    'circle-opacity':['coalesce', ['feature-state', 'on'], 0],
+    'circle-stroke-color':'#0f1115', 'circle-stroke-width':1.5, 'circle-stroke-opacity':['coalesce', ['feature-state', 'on'], 0]}});
+  map.on('click', 'stations', e => { const i = e.features[0].id; if (i < lastPin) openPopup(i); });
+  map.on('mouseenter', 'stations', () => { map.getCanvas().style.cursor = 'pointer'; });
+  map.on('mouseleave', 'stations', () => { map.getCanvas().style.cursor = ''; });
+}
+
+// ── 팝업
+let popup = null;
+const popupHtml = s => '<b>'+s.n+'. '+s.name+'</b><br>'+fmtClock(t(s.start))+' – '+hm(s.end)+' ('+s.min+'분)<br>충전 '+s.kwh+' kWh · '+s.soc0+'% → '+s.soc1+'%<br>요금 '+(s.cost?won(s.cost)+'원':'0원(기록상)')+'<br>직전 충전 후 '+s.dist+' km · 주행계 '+won(Math.round(s.odo))+' km';
+function openPopup(i) { closePopup(); popup = new ML.Popup({offset:10, maxWidth:'280px'}).setLngLat([S[i].lon, S[i].lat]).setHTML(popupHtml(S[i])).addTo(map); }
+function closePopup() { if (popup) { popup.remove(); popup = null; } }
+
+// ── 차: 지면에 눕힌 화살표 (진행 방향으로 회전)
+const carEl = document.createElement('div'); carEl.className = 'car';
+carEl.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 2.5 19.5 20.5 12 16.2 4.5 20.5Z"/></svg>';
+const car = new ML.Marker({element:carEl, rotationAlignment:'map', pitchAlignment:'map'}).setLngLat([S[0].lon, S[0].lat]).addTo(map);
+
+// ── 새 충전소 도착 핀 (나중에 만든 핀이 항상 위)
+let pins = [], lastPin = 0, slowUntil = 0;
+function clearPins() { pins.forEach(p => p.remove()); pins = []; }
+function dropPin(i, autoHide) {
+  const s = S[i], c = G[s.g].color;
+  const el = document.createElement('div'); el.className = 'pinwrap'; el.style.zIndex = String(10 + i);
+  el.innerHTML = '<div class="pin" style="--c:'+c+'"><div class="pin-label"><span class="no">'+s.n+'</span>'+s.name+'<small>'+fmtClock(t(s.start))+' · '+s.soc0+'% → '+s.soc1+'%</small></div><div class="pin-head"><span>⚡</span></div><div class="pin-shadow"></div></div>';
+  const p = new ML.Marker({element:el, anchor:'center'}).setLngLat([s.lon, s.lat]).addTo(map);
+  pins.push(p);
+  if (autoHide) {
+    // 자동 카메라가 켜져 있을 때 핀이 뜨면 약 0.6초 완전 정지 후 천천히 재개
+    const pauseMs = autoCam ? 600 : 300;
+    slowUntil = performance.now() + pauseMs;
+    const stay = Math.max(1800, 2200 / Math.sqrt(speed));
+    setTimeout(() => { const pe = el.querySelector('.pin'); if (pe) pe.classList.add('out'); }, stay);
+    setTimeout(() => { p.remove(); pins = pins.filter(x => x !== p); }, stay + 650);
+  }
+}
+
+// ── 사이드 목록·범례
+const list = document.getElementById('list');
+const items = [];
+S.forEach((s,i) => {
+  if (i===0 || S[i-1].g !== s.g) { const d=document.createElement('li'); d.className='day'; d.textContent=G[s.g].label; list.appendChild(d); }
+  const li = document.createElement('li'); li.style.setProperty('--c', G[s.g].color);
+  li.innerHTML = '<span class="no">'+s.n+'</span><span>'+s.name+'</span><span class="t">'+hm(s.start)+'</span>';
+  li.onclick = () => { if (!ready) return; hist = []; seekTo(segs.find(x=>x.type==='charge'&&x.i===i).va + 0.01); openPopup(i); };
+  list.appendChild(li); items.push(li);
+});
+document.getElementById('legend').innerHTML = G.map(g=>'<span><i style="background:'+g.color+'"></i>'+g.short+'</span>').join('') + '<span><i style="background:repeating-linear-gradient(90deg,#aaa 0 4px,transparent 4px 8px)"></i>1박·출근 (경로 생략)</span><span>아래 그래프 · 배터리 %</span>';
+
+// ── 렌더링
+const $ = id => document.getElementById(id);
+let cur = 0, playing = false, speed = 1, lastBanner = -1, lastCur = -1;
+let lastSg = null, lastF = 0, lastPos = [S[0].lat, S[0].lon], ghostG = -1, carHead = 0, hist = [], doneN = -1, activeOn = false, cometOn = false;
+const SPEEDS = [0.5, 1, 2, 4, 8];
+
+// ── 하단 배터리 그래프 (가로 = 재생 시간, 세로 = 배터리 20~80%)
+const track = $('track');
+const Y = soc => 100 - (soc - 20) / 60 * 100;
+const runs = [];
+segs.forEach(sg => {
+  const g = segG(sg), a = [sg.va / VT * 1000, Y(socAt(sg, 0))], b = [sg.vb / VT * 1000, Y(socAt(sg, 1))];
+  let r = runs[runs.length - 1];
+  if (!r || r.g !== g) { r = {g, pts: r ? [r.pts[r.pts.length - 1]] : []}; runs.push(r); }
+  r.pts.push(a, b);
+});
+const pathD = pts => 'M' + pts.map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join('L');
+const areaD = pts => pathD(pts) + 'L' + pts[pts.length - 1][0].toFixed(1) + ',100L' + pts[0][0].toFixed(1) + ',100Z';
+const runSvg = (fillOp, sw) => runs.map(r => '<path d="' + areaD(r.pts) + '" fill="' + G[r.g].color + '" fill-opacity="' + fillOp + '"/><path d="' + pathD(r.pts) + '" fill="none" stroke="' + G[r.g].color + '" stroke-width="' + sw + '" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>').join('');
+$('chart').innerHTML = '<defs><clipPath id="played"><rect id="playedRect" x="0" y="-10" width="0" height="120"/></clipPath></defs>'
+  + [30, 50, 70].map(s => '<line x1="0" x2="1000" y1="' + Y(s) + '" y2="' + Y(s) + '" stroke="#ffffff" stroke-opacity=".07" vector-effect="non-scaling-stroke"/>').join('')
+  + '<g opacity=".3">' + runSvg(.10, 1.2) + '</g><g clip-path="url(#played)">' + runSvg(.30, 2) + '</g>';
+[30, 50, 70].forEach(s => track.insertAdjacentHTML('beforeend', '<div class="glbl" style="top:' + Y(s) + '%">' + s + '%</div>'));
+G.forEach((g, gi) => { const v = segs.find(x => x.type === 'intro' && x.g === gi).va / VT * 100;
+  track.insertAdjacentHTML('beforeend', '<div class="tickline" style="left:' + v + '%"></div><div class="tick" style="left:' + v + '%">' + g.short + '</div>'); });
+
+// 충전소 점 상태는 바뀔 때만 지도에 넘김
+const stState = S.map(() => ({on:-1, r:-1, white:false}));
+function setSt(i, on, r, white) {
+  const s = stState[i]; white = !!white;
+  if (s.on === on && s.r === r && s.white === white) return;
+  s.on = on; s.r = r; s.white = white; map.setFeatureState({source:'stations', id:i}, {on, r, white});
+}
+
+function render(v) {
+  if (!ready) return;
+  v = Math.max(0, Math.min(VT, v)); cur = v;
+  const sg = segAt(v), f = Math.max(0, Math.min(1, (v - sg.va) / (sg.vb - sg.va)));
+  const real = sg.realA + (sg.realB - sg.realA) * f;
+  // 현재까지 도착한 충전소 수
+  const reached = sg.type === 'intro' ? sg.reached : sg.i + 1;
+  // 경로: 끝난 구간 수가 바뀔 때만 done 갱신, 달리는 구간은 매 프레임
+  const dn = Math.max(0, sg.i + (((sg.type === 'night' && f > .5) || (sg.type === 'intro' && sg.full)) ? 1 : 0));
+  if (dn !== doneN) { map.getSource('done').setData(fc(legLL.slice(0, dn).map((c, j) => line(c, legProps(j))))); doneN = dn; }
+  if (sg.type === 'drive') { const a = along(LG[sg.i], f); map.getSource('active').setData(fc([line(legLL[sg.i].slice(0, a.k).concat([ll(a.p)]), legProps(sg.i))])); activeOn = true; }
+  else if (activeOn) { map.getSource('active').setData(fc([])); activeOn = false; }
+  // 인트로 동안 그날 경로를 그날 색으로 밝게
+  const hl = sg.type === 'intro' ? sg.g : -1;
+  if (hl !== ghostG) { LG.forEach((l, j) => map.setFeatureState({source:'ghost', id:j}, {hl: hl >= 0 && S[l.i+1].g === hl})); ghostG = hl; }
+  // 차 위치·진행 방향
+  let pos, head = null;
+  if (sg.type === 'drive') {
+    const l = LG[sg.i], f0 = Math.min(f, .99);
+    pos = along(l, f).p;
+    const pa = along(l, f0).p, pb = along(l, f0 + .01).p;
+    if (hav(pa, pb) > 0.005) head = brg(pa, pb);
+  }
+  else if (sg.type === 'night') pos = f < .5 ? [S[sg.i].lat, S[sg.i].lon] : [S[sg.i+1].lat, S[sg.i+1].lon];
+  else if (sg.type === 'intro') pos = [S[sg.at].lat, S[sg.at].lon];
+  else pos = [S[sg.i].lat, S[sg.i].lon];
+  car.setLngLat(ll(pos));
+  if (head != null) { const d = angDiff(carHead, head); carHead += playing ? d * .25 : d; car.setRotation(carHead); }
+  // 빛 꼬리 (멈춤·1박 순간이동 때는 비움)
+  const now = performance.now();
+  if (!playing || sg.type === 'night') hist = [];
+  hist.push({p: pos, t: now}); while (hist[0].t < now - 900) hist.shift();
+  const moved = hist.length > 1 && hav(hist[0].p, pos) > 0.01;
+  if (moved || cometOn) { map.getSource('comet').setData(fc(moved ? [line(hist.map(h => ll(h.p)))] : [])); cometOn = moved; }
+  lastSg = sg; lastF = f; lastPos = pos;
+  // 충전소 점
+  for (let i = 0; i < S.length; i++) setSt(i, i < reached ? 1 : 0, i === reached - 1 && sg.type === 'charge' ? 8 : 5, false);
+  // 도착 핀
+  if (reached !== lastPin) {
+    const jump = reached - lastPin;
+    if (playing && jump > 0 && jump <= 3) { for (let i = lastPin; i < reached; i++) dropPin(i, true); }
+    else { clearPins(); if (reached > 0) dropPin(reached - 1, playing); }
+    lastPin = reached;
+  }
+  // 목록
+  if (reached !== lastCur) {
+    items.forEach((li, i) => { li.classList.toggle('done', i < reached); li.classList.toggle('cur', i === reached - 1); });
+    // 목록 안에서만 스크롤 (scrollIntoView는 페이지·패널까지 밀어 작은 화면에서 시계가 가려짐)
+    const el = items[Math.max(0, reached - 1)];
+    if (playing && el) { const top = el.offsetTop - list.offsetTop; if (top < list.scrollTop || top + el.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = top - list.clientHeight / 2; }
+    lastCur = reached;
+  }
+  // 수치 (주행계·충전량은 진행에 맞춰 보간)
+  let km, kwh = 0, cost = 0;
+  const s0 = S[Math.max(0, sg.i)];
+  if (sg.type === 'intro') { km = S[sg.at].odo - S[0].odo; for (let i = 0; i < sg.reached; i++) { kwh += S[i].kwh; cost += S[i].cost; } }
+  else {
+    km = s0.odo - S[0].odo;
+    for (let i = 0; i < sg.i; i++) { kwh += S[i].kwh; cost += S[i].cost; }
+    if (sg.type === 'charge') { kwh += s0.kwh * f; if (f >= 1) cost += s0.cost; }
+    else { kwh += s0.kwh; cost += s0.cost; }
+    if (sg.type === 'drive') km += (S[sg.i+1].odo - s0.odo) * f;
+    if (sg.type === 'night') km += (S[sg.i+1].odo - s0.odo) * f;
+  }
+  $('sN').textContent = reached; $('sKm').textContent = won(Math.round(km)); $('sKwh').textContent = kwh.toFixed(1); $('sWon').textContent = won(cost);
+  $('clock').textContent = fmtClock(real);
+  const nx = S[sg.i+1];
+  $('phase').textContent = sg.type === 'intro' ? '🗺 ' + G[sg.g].label + ' · 경로 미리보기'
+    : sg.type === 'charge' ? '⚡ ' + s0.n + '. ' + s0.name + ' 충전 중 · ' + s0.soc0 + '% → ' + s0.soc1 + '%'
+    : sg.type === 'drive' ? '→ ' + nx.name + ' (' + LG[sg.i].km.toFixed(0) + ' km)'
+    : sg.type === 'night' ? (LG[sg.i].note || '🏠 1박')
+    : '☕ ' + s0.name + ' 근처에서 휴식';
+  // 배너
+  const g = sg.type === 'intro' ? sg.g : (sg.type === 'charge' ? s0 : (sg.type === 'night' && f > .5 ? nx : s0)).g;
+  if (g !== lastBanner) { const b = $('banner'); b.textContent = G[g].label; b.style.borderColor = G[g].color; b.style.opacity = 1; clearTimeout(b._t); b._t = setTimeout(() => b.style.opacity = 0, 2600); lastBanner = g; }
+  // 배터리 그래프 진행
+  $('playedRect').setAttribute('width', v / VT * 1000); $('head').style.left = (v / VT * 100) + '%';
+  $('socLbl').textContent = '🔋 ' + Math.round(socAt(sg, f)) + '%';
+  $('seek').value = v / VT * 1000;
+  if (v < VT) { $('summary').style.display = 'none'; finaleOn = false; }
+  else if (!playing && !finaleOn) showSummary(1);
+}
+function seekTo(v) { render(v); }
+
+// ── 3D 자동 카메라: 매 프레임 목표(중심·줌·방위·기울기)를 정하고 부드럽게 따라감. 지도를 직접 만지면 4초 쉼
+let autoCam = true, cam = null, holding = false, holdUntil = 0;
+const PAD = {top:110, bottom:130, left:60, right:60};
+// 여백이 지도 크기의 절반을 넘지 않게 줄임 (작은 창에서 cameraForBounds가 실패하지 않도록)
+function fitPad(p) { const cv = map.getCanvas(), sx = Math.min(1, cv.clientWidth * .5 / (p.left + p.right)), sy = Math.min(1, cv.clientHeight * .5 / (p.top + p.bottom)); return {top:p.top*sy, bottom:p.bottom*sy, left:p.left*sx, right:p.right*sx}; }
+const fitCam = (b, bearing, maxZoom) => { const o = {padding:fitPad(PAD), bearing}; if (maxZoom) o.maxZoom = maxZoom; const c = map.cameraForBounds(b, o); return c ? {c: ML.LngLat.convert(c.center), z: c.zoom} : null; };
+function camTarget(sg, f, pos) {
+  const P = ML.LngLat.convert(ll(pos));
+  // 마지막 장면: 전체를 살짝 돌려 비스듬히 봄
+  if (cur >= VT) { const v = fitCam(all, -20); return v && {c:v.c, z:v.z - 0.2, b:-20, p:40}; }
+  if (sg.type === 'night') { const v = fitCam(all, 0); return v && {c:v.c, z:v.z, b:0, p:20}; }
+  // 인트로: 앞 60%는 위에서 그날 경로 전체, 뒤는 출발지로 기울이며 다이브 (다음 목적지 방향을 바라봄)
+  if (sg.type === 'intro') {
+    if (f < .6) { const v = fitCam(dayBounds[sg.g], 0); return v && {c:v.c, z:v.z - 0.2, b:0, p:35}; }
+    return {c:P, z:11, b:brg(pos, [S[sg.at+1].lat, S[sg.at+1].lon]), p:60};
+  }
+  let tg;
+  const keepB = cam ? cam.b : 0;
+  if (sg.type === 'drive') {
+    // 20km 이상 구간에서만 목적지 방향을 위로 돌림 (짧은 구간까지 돌리면 충전소가 몰린 곳에서 카메라가 빙글빙글 돎)
+    // 남은 경로 + 차가 다 들어오게: 긴 구간은 줌아웃, 도착이 가까울수록 줌인
+    const l = LG[sg.i], dst = [S[sg.i+1].lat, S[sg.i+1].lon];
+    const bearing = l.len >= 20 && hav(pos, dst) > 0.4 ? brg(pos, dst) : keepB;
+    const b = new ML.LngLatBounds(ll(pos), ll(pos));
+    for (let q = along(l, f).k; q < l.c.length; q++) b.extend(ll(l.c[q]));
+    const v = fitCam(b, bearing, 11.5); if (!v) return null;
+    tg = {c:v.c, z:v.z - 0.3, b:bearing, p:58};
+  } else tg = {c:P, z:11.5, b:keepB, p:50};
+  // 핀이 떠 있는 동안(rate가 내려간 만큼) 차 쪽으로 조금 더 다가감
+  const boost = Math.min(1, Math.max(0, (1 - rate) * 2));
+  tg.c = new ML.LngLat(tg.c.lng + (P.lng - tg.c.lng) * boost * .6, tg.c.lat + (P.lat - tg.c.lat) * boost * .6);
+  tg.z = Math.max(5, Math.min(12.2, tg.z + boost * .6));
+  return tg;
+}
+const wpx = (c, z) => { const m = ML.MercatorCoordinate.fromLngLat(c), s = 512 * Math.pow(2, z); return {x: m.x * s, y: m.y * s}; };
+const unpx = (p, z) => { const s = 512 * Math.pow(2, z); return new ML.MercatorCoordinate(p.x / s, p.y / s).toLngLat(); };
+function camStep(dt) {
+  if (!autoCam || holding || performance.now() < holdUntil || !lastSg) { cam = null; return; }
+  if (!cam) cam = {c: map.getCenter(), z: map.getZoom(), b: map.getBearing(), p: map.getPitch()};
+  const tg = camTarget(lastSg, lastF, lastPos), cv = map.getCanvas();
+  if (!tg) return;
+  const p0 = wpx(cam.c, cam.z), p1 = wpx(tg.c, cam.z);
+  // 목표가 화면 밖 멀리 있으면 먼저 빠졌다가 다가감 (flyTo처럼)
+  const far = Math.log2(Math.max(1, Math.hypot(p1.x - p0.x, p1.y - p0.y) / (0.5 * Math.hypot(cv.clientWidth, cv.clientHeight))));
+  const zt = far > 0 ? Math.min(tg.z, cam.z - far) : tg.z;
+  const k = 1 - Math.exp(-dt / 0.6);
+  let sx = (p1.x - p0.x) * k, sy = (p1.y - p0.y) * k;
+  const len = Math.hypot(sx, sy), maxStep = 1500 * dt;
+  if (len > maxStep) { sx *= maxStep / len; sy *= maxStep / len; }
+  cam.c = unpx({x: p0.x + sx, y: p0.y + sy}, cam.z);
+  cam.z += (zt - cam.z) * (1 - Math.exp(-dt / (zt < cam.z ? 0.55 : 0.9)));
+  const db = angDiff(cam.b, tg.b) * (1 - Math.exp(-dt / 1.2));
+  cam.b += Math.max(-60 * dt, Math.min(60 * dt, db)); // 회전은 초당 60°까지
+  cam.p += (tg.p - cam.p) * (1 - Math.exp(-dt / 1.0));
+  map.jumpTo({center: cam.c, zoom: cam.z, bearing: cam.b, pitch: cam.p});
+}
+const mapEl = $('map');
+mapEl.addEventListener('pointerdown', () => { holding = true; });
+const release = () => { if (holding) { holding = false; holdUntil = performance.now() + 4000; } };
+window.addEventListener('pointerup', release);
+window.addEventListener('pointercancel', release);
+mapEl.addEventListener('wheel', () => { holdUntil = performance.now() + 4000; }, {passive:true});
+mapEl.addEventListener('keydown', e => { if (e.code !== 'Space') holdUntil = performance.now() + 4000; });
+
+// ── 재생 (1× = 재생 1초에 약 21분, 인트로는 고정 시간)
+let lastTs = null, rate = 1; // rate: 핀 감속 배율, 목표값으로 부드럽게 따라감
+function frame(ts) {
+  if (!playing) { lastTs = null; return; }
+  if (lastTs != null) {
+    const dt = Math.min(0.1, (ts - lastTs) / 1000);
+    const targetRate = (ts < slowUntil && autoCam) ? 0 : (ts < slowUntil ? 0.35 : 1);
+    rate += (targetRate - rate) * (1 - Math.exp(-dt / 0.25));
+    render(cur + (segAt(cur).type === 'intro' ? dt * INTRO_V / INTRO_SEC : dt * 21 * speed * rate));
+    camStep(dt);
+    if (cur >= VT) { playing = false; $('play').textContent = '▶'; startFinale(); }
+  }
+  lastTs = ts; requestAnimationFrame(frame);
+}
+function toggle() {
+  if (!ready) return;
+  if (cur >= VT) { render(0); fitAll(); }
+  playing = !playing; $('play').textContent = playing ? '❚❚' : '▶';
+  if (playing) { closePopup(); clearPins(); cam = null; requestAnimationFrame(frame); }
+}
+$('play').onclick = toggle;
+$('speed').onclick = () => { speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]; $('speed').textContent = speed + '×'; };
+$('follow').onclick = () => { autoCam = !autoCam; cam = null; $('follow').classList.toggle('on', autoCam); if (!autoCam) fitAll(); };
+$('seek').oninput = e => { hist = []; render(e.target.value / 1000 * VT); };
+document.addEventListener('keydown', e => { if (e.code === 'Space' && e.target.tagName !== 'BUTTON') { e.preventDefault(); toggle(); } });
+
+// ── 마지막 장면: 전체를 비스듬히 봄 → 1~72번 순서대로 반짝 → 요약 숫자 카운트업
+let finaleOn = false;
+function startFinale() {
+  finaleOn = true; hist = []; map.getSource('comet').setData(fc([])); cometOn = false;
+  const t0 = performance.now(), sumAt = 0.8 + S.length * 0.045 + 0.6;
+  let last = t0;
+  const step = ts => {
+    if (!finaleOn) return;
+    const e = (ts - t0) / 1000, dt = Math.min(0.1, Math.max(0, (ts - last) / 1000)); last = ts;
+    camStep(dt);
+    for (let k = 0; k < S.length; k++) {
+      const u = (e - 0.8 - k * 0.045) / 0.5;
+      if (u > 0 && u < 1) setSt(k, 1, +(5 + 7 * Math.sin(Math.PI * u)).toFixed(1), u < .4);
+      else if (u >= 1) setSt(k, 1, 5, false);
+    }
+    if (e >= sumAt) { const p = Math.min(1, (e - sumAt) / 1.2); showSummary(1 - Math.pow(1 - p, 3)); if (p >= 1) { finaleOn = false; return; } }
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+// ── 요약 카드 (p: 0→1 로 숫자가 올라감)
+const byG = G.map((g, gi) => { const a = S.filter(s => s.g === gi); return {g, n:a.length, kwh:a.reduce((x,s)=>x+s.kwh,0), cost:a.reduce((x,s)=>x+s.cost,0), km:a.reduce((x,s)=>x+s.dist,0)}; });
+const TOT = {n:S.length, km:S.reduce((x,s)=>x+s.dist,0), kwh:S.reduce((x,s)=>x+s.kwh,0), cost:S.reduce((x,s)=>x+s.cost,0)};
+function showSummary(p) {
+  const row = (label, r, b) => { const w = x => b ? '<b>' + x + '</b>' : x; return '<tr><td>' + label + '</td><td>' + w(Math.round(r.n * p)) + '</td><td>' + w(won(Math.round(r.km * p))) + '</td><td>' + w((r.kwh * p).toFixed(1)) + '</td><td>' + w(won(Math.round(r.cost * p))) + '</td></tr>'; };
+  $('sumcard').innerHTML = '<h2>5일 동안 슈퍼차저 ' + Math.round(TOT.n * p) + '곳</h2><table><tr><th>구간</th><th>곳</th><th>주행 km</th><th>kWh</th><th>요금</th></tr>'
+    + byG.map(r => row('<span style="color:' + r.g.color + '">●</span> ' + r.g.short, r, false)).join('')
+    + row('<b>합계</b>', TOT, true) + '</table>'
+    + '<p class="sub" style="margin:12px 0 0">주행 km는 충전 이력의 “직전 충전 후 거리” 합계(집·숙소 경유 포함). 12/5 토 구간은 12/6 새벽 3시 양산까지, 12/7·12/8 구간은 다음 날 0시대 충전까지. 세션 간격 최대 21.2시간(12/8 00:21 강남 → 21:33 부천)으로 24시간 규칙 모두 충족.</p>'
+    + '<p style="margin:14px 0 0"><button id="restart">처음으로</button></p>';
+  $('restart').onclick = () => { render(0); fitAll(); };
+  $('summary').style.display = 'flex';
+}
+
+// 지도가 열리기 전에 스타일을 못 받으면 안내 (열린 뒤의 타일 몇 개 실패는 무시)
+map.on('error', e => { if (!ready && !map.isStyleLoaded()) { console.error(e.error); fail('지도를 불러오지 못했어요<br><span style="font-size:12px;color:#8b91a0">인터넷 연결을 확인한 뒤 새로고침해 주세요.</span>'); } });
+
+map.on('load', () => {
+  setupLayers(); ready = true; $('seek').disabled = false;
+  const hashT = location.hash.match(/t=([\d.]+)/);
+  render(hashT ? +hashT[1] * VT : 0);
+  if (/play/.test(location.hash)) toggle();
+});
+})();
+</script>
+</body>
+</html>
