@@ -1,0 +1,232 @@
+<!doctype html>
+<!-- 모델 S 차계부: Tessie 충전 기록 자동 동기화 + 정비·타이어·보험·세금 직접 입력. 데이터는 이 기기(브라우저)에만 저장됩니다. -->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="차계부">
+<meta name="theme-color" content="#0f1115">
+<link rel="manifest" href="manifest.webmanifest">
+<title>모델 S 차계부</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg:#0f1115; --card:#181b22; --card2:#20242d; --line:#2a2e38; --text:#e8eaef; --dim:#8b91a0;
+    --s1:#338ced; --s2:#e76624; --s3:#00a888; --s4:#d28e05; --s7:#9887ef;
+    --ok:#0aac23; --warn:#d28e05; --bad:#eb6263;
+  }
+  * { box-sizing:border-box; }
+  html,body { margin:0; background:var(--bg); color:var(--text); font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Pretendard","Noto Sans KR",sans-serif; -webkit-text-size-adjust:100%; }
+  body { padding:env(safe-area-inset-top) 0 calc(70px + env(safe-area-inset-bottom)); }
+  main { max-width:1100px; margin:0 auto; padding:12px; }
+  h1 { font-size:17px; margin:0; }
+  h2 { font-size:15px; margin:0 0 10px; }
+  .top { display:flex; align-items:center; gap:8px; padding:12px; max-width:1100px; margin:0 auto; }
+  .top .grow { flex:1; }
+  .sync { font-size:12px; color:var(--dim); }
+  button, .btn { background:var(--card2); color:var(--text); border:1px solid var(--line); border-radius:10px; padding:8px 12px; font:inherit; font-size:14px; cursor:pointer; }
+  button.primary { background:#e8eaef; color:#111; border-color:#e8eaef; font-weight:600; }
+  button.danger { color:var(--bad); }
+  button:disabled { opacity:.5; }
+  .grid { display:grid; gap:12px; grid-template-columns:1fr; }
+  @media (min-width:860px) { .grid.two { grid-template-columns:1fr 1fr; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:16px; }
+  .hero { font-size:32px; font-weight:700; letter-spacing:-.5px; font-variant-numeric:tabular-nums; }
+  .hero small { font-size:16px; font-weight:500; color:var(--dim); }
+  .sub { color:var(--dim); font-size:13px; }
+  .kpis { display:grid; grid-template-columns:repeat(2,1fr); gap:8px; margin-top:12px; }
+  .kpi { background:var(--card2); border-radius:12px; padding:10px 12px; }
+  .kpi .l { font-size:12px; color:var(--dim); }
+  .kpi .v { font-size:20px; font-weight:700; font-variant-numeric:tabular-nums; margin-top:2px; }
+  .kpi .v small { font-size:12px; font-weight:500; color:var(--dim); }
+  .kpi .n { font-size:11px; color:var(--dim); margin-top:2px; }
+  .seg { display:inline-flex; background:var(--card2); border-radius:10px; padding:3px; gap:2px; }
+  .seg button { border:0; background:transparent; padding:5px 10px; font-size:13px; border-radius:8px; color:var(--dim); }
+  .seg button.on { background:#e8eaef; color:#111; }
+  .row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .row.between { justify-content:space-between; }
+  .chips { display:flex; gap:6px; overflow-x:auto; padding-bottom:4px; margin:8px 0; }
+  .chip { white-space:nowrap; border-radius:999px; padding:6px 12px; font-size:13px; background:var(--card2); border:1px solid var(--line); }
+  .chip.on { background:#e8eaef; color:#111; }
+  .list .item { display:flex; gap:10px; padding:12px 2px; border-bottom:1px solid var(--line); cursor:pointer; }
+  .list .item:last-child { border-bottom:0; }
+  .item .main { flex:1; min-width:0; }
+  .item .t { font-weight:600; font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .item .m { font-size:12px; color:var(--dim); margin-top:3px; }
+  .item .r { text-align:right; font-variant-numeric:tabular-nums; }
+  .item .r .c { font-weight:700; }
+  .tag { display:inline-block; font-size:11px; padding:1px 6px; border-radius:6px; background:var(--card2); color:var(--dim); margin-left:4px; vertical-align:1px; }
+  .tag.manual { color:#e8eaef; }
+  .tag.free { color:var(--ok); }
+  .tag.estimate { color:var(--warn); }
+  .tag.overdue { color:var(--bad); }
+  .tag.soon { color:var(--warn); }
+  .tag.ok { color:var(--ok); }
+  table { width:100%; border-collapse:collapse; font-size:13px; font-variant-numeric:tabular-nums; }
+  th, td { text-align:right; padding:7px 4px; border-bottom:1px solid var(--line); }
+  th:first-child, td:first-child { text-align:left; }
+  th { color:var(--dim); font-weight:500; }
+  .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; }
+  .chart { width:100%; position:relative; }
+  .chart svg { width:100%; height:auto; display:block; overflow:visible; }
+  .legend { display:flex; gap:12px; font-size:12px; color:var(--dim); margin:6px 0; flex-wrap:wrap; }
+  .tip { position:absolute; pointer-events:none; background:#000c; border:1px solid var(--line); border-radius:8px; padding:6px 8px; font-size:12px; white-space:nowrap; transform:translate(-50%,-110%); display:none; z-index:5; }
+  .note { font-size:12px; color:var(--dim); margin-top:8px; line-height:1.5; }
+  .alert { border-left:3px solid var(--dim); padding:8px 10px; background:var(--card2); border-radius:8px; margin-bottom:8px; font-size:13px; }
+  .alert b { display:block; margin-bottom:2px; }
+  .alert.overdue { border-color:var(--bad); }
+  .alert.soon { border-color:var(--warn); }
+  .alert.info { border-color:var(--s1); }
+  nav.tabs { position:fixed; left:0; right:0; bottom:0; background:#0f1115ee; backdrop-filter:blur(10px); border-top:1px solid var(--line); display:flex; padding:6px 6px calc(6px + env(safe-area-inset-bottom)); z-index:10; }
+  nav.tabs button { flex:1; border:0; background:transparent; font-size:12px; color:var(--dim); padding:8px 0; }
+  nav.tabs button.on { color:var(--text); font-weight:700; }
+  .hidden { display:none !important; }
+  label.f { display:block; font-size:12px; color:var(--dim); margin:10px 0 4px; }
+  input, select, textarea { width:100%; background:var(--card2); color:var(--text); border:1px solid var(--line); border-radius:10px; padding:10px; font:inherit; font-size:16px; }
+  input[type=checkbox] { width:auto; }
+  dialog { background:var(--card); color:var(--text); border:1px solid var(--line); border-radius:16px; width:min(480px,94vw); padding:16px; }
+  dialog::backdrop { background:#000a; }
+  .thumb { width:44px; height:44px; object-fit:cover; border-radius:8px; border:1px solid var(--line); }
+  .bar { height:10px; border-radius:6px; background:var(--card2); overflow:hidden; display:flex; gap:2px; }
+  .bar > span { display:block; height:100%; }
+  .toast { position:fixed; left:50%; bottom:calc(80px + env(safe-area-inset-bottom)); transform:translateX(-50%); background:#e8eaef; color:#111; padding:10px 14px; border-radius:12px; font-size:14px; z-index:20; display:none; }
+</style>
+</head>
+<body>
+<div class="top">
+  <h1>모델 S 차계부</h1>
+  <div class="grow"></div>
+  <span class="sync" id="syncStatus"></span>
+  <button id="syncBtn" title="Tessie 동기화">↻ 동기화</button>
+</div>
+
+<main>
+  <!-- 대시보드 -->
+  <section id="tab-dash">
+    <div id="alertsTop"></div>
+    <div class="grid two">
+      <div class="card">
+        <div class="row between">
+          <div class="sub">총 유지비</div>
+          <div class="seg" id="costMode"><button data-v="cash" class="on">낸 돈 기준</button><button data-v="amort">월 배분 기준</button></div>
+        </div>
+        <div class="hero" id="heroTotal"></div>
+        <div class="sub" id="heroSub"></div>
+        <div class="bar" id="heroBar" style="margin-top:10px"></div>
+        <div class="legend" id="heroLegend"></div>
+        <div class="kpis" id="kpis"></div>
+        <div class="note" id="kpiNote"></div>
+      </div>
+      <div class="card">
+        <div class="row between"><h2>전비 (Efficiency)</h2>
+          <div class="seg" id="effMode"><button data-v="week" class="on">주간</button><button data-v="month">월간</button><button data-v="roll">이동평균</button></div>
+        </div>
+        <div class="chart" id="effChart"></div>
+        <div class="note">전비 = 충전 사이 주행거리 ÷ (그 사이 배터리 % 감소 × 배터리 용량). 충전량을 그날로 잡지 않고 실제로 쓴 전기로 계산해서 날짜가 어긋나지 않습니다. 배터리 % 가 정수라서 짧은 구간은 오차가 있어, 주간·월간·이동평균으로만 보여줍니다.</div>
+      </div>
+      <div class="card">
+        <h2>월별 비용</h2>
+        <div class="legend"><span><i class="dot" style="background:var(--s1)"></i>충전비</span><span><i class="dot" style="background:var(--s7)"></i>보험·세금·정비 (월 배분)</span></div>
+        <div class="chart" id="monthChart"></div>
+        <div id="monthTable"></div>
+      </div>
+      <div class="card">
+        <h2>충전 유형별 비교</h2>
+        <div class="bar" id="typeBar"></div>
+        <div id="typeTable" style="margin-top:10px"></div>
+        <div class="note" id="typeNote"></div>
+      </div>
+      <div class="card">
+        <h2>배터리 건강도 (Battery health)</h2>
+        <div class="chart" id="capChart"></div>
+        <div class="note" id="capNote"></div>
+      </div>
+      <div class="card">
+        <div class="row between"><h2>내연차와 비교</h2><button id="iceEdit">기준 변경</button></div>
+        <div id="iceBox"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 충전 기록 -->
+  <section id="tab-charges" class="hidden">
+    <div class="card">
+      <div class="row between"><h2 id="chargeTitle">충전 기록</h2><button id="csvBtn">CSV 가져오기</button></div>
+      <div class="chips" id="chargeFilter"></div>
+      <div class="list" id="chargeList"></div>
+    </div>
+  </section>
+
+  <!-- 지출 -->
+  <section id="tab-exp" class="hidden">
+    <div class="card">
+      <div class="row between"><h2>지출 · 정비</h2><button class="primary" id="expAdd">+ 지출 추가</button></div>
+      <div class="chips" id="expFilter"></div>
+      <div class="list" id="expList"></div>
+    </div>
+  </section>
+
+  <!-- 정비·알림 -->
+  <section id="tab-maint" class="hidden">
+    <div class="card"><h2>일정 알림</h2><div id="schedList"></div></div>
+    <div class="card" style="margin-top:12px">
+      <div class="row between"><h2>정비 알림</h2><span class="sub" id="maintOdo"></span></div>
+      <div class="list" id="maintList"></div>
+      <div class="note">주기는 Tesla Model S 소유자 매뉴얼 권장 기준입니다. 연식·사용 환경에 따라 다를 수 있으니 확인이 필요합니다. 항목을 눌러 주기와 마지막 작업을 고칠 수 있어요.</div>
+    </div>
+  </section>
+
+  <!-- 설정 -->
+  <section id="tab-set" class="hidden">
+    <div class="card">
+      <h2>Tessie 연결</h2>
+      <label class="f">API 토큰 (Tessie 앱 → Settings → API)</label>
+      <input id="setToken" type="password" autocomplete="off" placeholder="이 기기에만 저장됩니다">
+      <label class="f">VIN</label>
+      <input id="setVin" autocapitalize="characters">
+      <label class="f">프록시 주소 (선택, 브라우저에서 Tessie 직접 호출이 막힐 때만)</label>
+      <input id="setProxy" placeholder="비워두면 https://api.tessie.com 직접 호출">
+      <label class="f"><input type="checkbox" id="setAuto"> 앱을 열거나 다시 볼 때 자동 동기화 (+ 열려 있는 동안 15분마다)</label>
+      <div class="row" style="margin-top:10px"><button class="primary" id="setSave">저장</button><button id="setTest">연결 테스트</button></div>
+      <div class="note">충전이 끝난 순간을 웹앱이 스스로 알 수는 없습니다. 아이폰 단축어(Shortcuts) 자동화로 이 주소 뒤에 <code>?sync=1</code> 을 붙여 열면(예: 차량 블루투스 연결 해제 시) 바로 동기화됩니다.</div>
+    </div>
+    <div class="card" style="margin-top:12px">
+      <h2>계산 기준</h2>
+      <label class="f">집 충전으로 볼 저장 위치 이름 (쉼표로 구분)</label>
+      <input id="setHome">
+      <label class="f">비용이 없는 충전의 추정 단가 (원/kWh) — 같은 유형의 실제 기록이 있으면 그 평균을 먼저 씁니다</label>
+      <div class="row"><input id="fbHome" inputmode="numeric" placeholder="집" style="flex:1"><input id="fbSuper" inputmode="numeric" placeholder="슈퍼차저" style="flex:1"><input id="fbFast" inputmode="numeric" placeholder="급속" style="flex:1"></div>
+      <label class="f">이동평균 구간 (km)</label>
+      <input id="setRoll" inputmode="numeric">
+      <label class="f">자동차세 연납 할인율 (%) — 매년 바뀌니 위택스에서 확인이 필요합니다</label>
+      <input id="setTax" inputmode="decimal">
+      <div class="row" style="margin-top:10px"><button class="primary" id="setSave2">저장</button></div>
+    </div>
+    <div class="card" style="margin-top:12px">
+      <h2>데이터</h2>
+      <div class="row"><button id="bkExport">백업 내보내기 (JSON)</button><button id="bkImport">백업 불러오기</button><button id="csvBtn2">Tessie CSV 가져오기</button></div>
+      <div class="note">모든 데이터(토큰 포함)는 이 기기 브라우저에만 저장됩니다. 사파리 방문 기록을 지우면 사라질 수 있으니 가끔 백업을 내보내 주세요.</div>
+      <div class="row" style="margin-top:10px"><button class="danger" id="resetAll">전체 초기화</button></div>
+    </div>
+  </section>
+</main>
+
+<nav class="tabs" id="tabs">
+  <button data-t="dash" class="on">대시보드</button>
+  <button data-t="charges">충전</button>
+  <button data-t="exp">지출</button>
+  <button data-t="maint">정비·알림</button>
+  <button data-t="set">설정</button>
+</nav>
+
+<dialog id="dlg"><form method="dialog" id="dlgForm"></form></dialog>
+<input type="file" id="fileCsv" accept=".csv,text/csv" class="hidden">
+<input type="file" id="fileJson" accept=".json,application/json" class="hidden">
+<div class="toast" id="toast"></div>
+
+<script src="core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
