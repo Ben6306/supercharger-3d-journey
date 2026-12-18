@@ -1,0 +1,5 @@
+{
+  "name": "supercharger-3d-journey",
+  "private": true,
+  "scripts": { "test": "node --test tests/core.test.js" }
+}

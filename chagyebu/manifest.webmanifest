@@ -1,0 +1,10 @@
+{
+  "name": "모델 S 차계부",
+  "short_name": "차계부",
+  "start_url": "./?sync=1",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0f1115",
+  "theme_color": "#0f1115",
+  "lang": "ko"
+}
