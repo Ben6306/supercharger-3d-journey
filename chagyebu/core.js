@@ -282,10 +282,12 @@
 
     const byType = {};
     for (const x of rows) {
-      const t = byType[x.type] || (byType[x.type] = { type: x.type, label: TYPE_LABEL[x.type], count: 0, kwh: 0, cost: 0 });
+      const t = byType[x.type] || (byType[x.type] = { type: x.type, label: TYPE_LABEL[x.type], count: 0, kwh: 0, cost: 0, pricedKwh: 0, missing: 0 });
       t.count++; t.kwh += x.r.used || 0; t.cost += x.cost;
+      if (x.status === 'missing') t.missing++; else t.pricedKwh += x.r.used || 0;
     }
-    for (const t of Object.values(byType)) t.perKwh = t.kwh > 0 ? t.cost / t.kwh : null;
+    // 비용 미입력 기록은 단가 계산에서 뺌
+    for (const t of Object.values(byType)) t.perKwh = t.pricedKwh > 0 ? t.cost / t.pricedKwh : null;
 
     // 월별 비용: 충전비(그 달) + 지출 월 배분
     const am = amortize(expenses);

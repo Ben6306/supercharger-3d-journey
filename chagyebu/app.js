@@ -227,7 +227,7 @@
     const order = ['home', 'super', 'fast', 'slow']; const types = order.map((k) => S.byType.find((t) => t.type === k)).filter(Boolean);
     const kwhAll = types.reduce((s, t) => s + t.kwh, 0);
     $('typeBar').innerHTML = types.map((t) => `<span style="width:${(t.kwh / kwhAll) * 100}%;background:${TYPE_COLOR[t.type]}"></span>`).join('');
-    $('typeTable').innerHTML = `<table><tr><th>유형</th><th>횟수</th><th>kWh (비율)</th><th>비용</th><th>원/kWh</th></tr>${types.map((t) => `<tr><td><i class="dot" style="background:${TYPE_COLOR[t.type]}"></i>${t.label}</td><td>${t.count}</td><td>${f1(t.kwh)} (${f1((t.kwh / kwhAll) * 100)}%)</td><td>${won(t.cost)}</td><td>${won(t.perKwh)}</td></tr>`).join('')}</table>`;
+    $('typeTable').innerHTML = `<table><tr><th>유형</th><th>횟수</th><th>kWh (비율)</th><th>비용</th><th>원/kWh</th></tr>${types.map((t) => `<tr><td><i class="dot" style="background:${TYPE_COLOR[t.type]}"></i>${t.label}</td><td>${t.count}</td><td>${f1(t.kwh)} (${f1((t.kwh / kwhAll) * 100)}%)</td><td>${won(t.cost)}${t.missing ? ` <span class="tag missing">미입력 ${t.missing}</span>` : ''}</td><td>${won(t.perKwh)}</td></tr>`).join('')}</table>`;
     const h = S.byType.find((t) => t.type === 'home'), sc = S.byType.find((t) => t.type === 'super');
     $('typeNote').textContent = h && sc && h.perKwh && sc.perKwh ? `슈퍼차저가 집보다 kWh 당 ${won(sc.perKwh - h.perKwh)}원 (${f1((sc.perKwh / h.perKwh - 1) * 100)}%) 비쌉니다. 사용량은 충전기에서 쓴 전기(손실 포함) 기준이고, 추정 금액도 포함됩니다.` : '사용량은 충전기에서 쓴 전기(손실 포함) 기준입니다.';
 
