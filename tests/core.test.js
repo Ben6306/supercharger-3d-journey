@@ -35,19 +35,20 @@ test('같은 CSV 를 두 번 넣어도, API 로 같은 기록이 와도 중복�
   assert.strictEqual(m.list.length, 3);
 });
 
-test('직접 입력한 비용은 동기화 후에도 유지, 0원 슈퍼차저는 추정·확인 필요', () => {
+test('슈퍼차저 0원은 339원/kWh × 사용량, 그 밖은 미입력, 직접 입력은 동기화 후에도 유지', () => {
   const charges = C.mergeCharges([], C.parseTessieCsv(CSV)).list;
-  const st = { charges, overrides: {}, expenses: [], settings: { homeNames: ['집'], fallbackPrice: { super: 400, fast: 350 } } };
+  const st = { charges, overrides: {}, expenses: [], settings: { homeNames: ['집'], superPrice: 339 } };
   let s = C.summarize(st, Date.parse('2026-12-18T00:00:00Z'));
   assert.deepStrictEqual(s.rows.map((x) => x.type), ['home', 'super', 'fast']);
-  assert.deepStrictEqual(s.rows.map((x) => x.status), ['tessie', 'estimate', 'estimate']);
-  assert.strictEqual(s.rows[1].cost, 21 * 400);
-  st.overrides[charges[1].key] = { status: 'manual', cost: 7000 };
-  st.overrides[charges[2].key] = { status: 'free', cost: 0 };
+  assert.deepStrictEqual(s.rows.map((x) => [x.status, x.cost]), [['tessie', 15000], ['rate', Math.round(21 * 339)], ['missing', 0]]);
+  assert.strictEqual(s.needsReview, 1);
+  st.overrides[charges[1].key] = { status: 'free', cost: 0 };
+  st.overrides[charges[2].key] = { status: 'manual', cost: 7000 };
   st.charges = C.mergeCharges(st.charges, C.parseTessieCsv(CSV)).list; // 재동기화
   s = C.summarize(st, Date.parse('2026-12-18T00:00:00Z'));
-  assert.deepStrictEqual(s.rows.map((x) => [x.status, x.cost]), [['tessie', 15000], ['manual', 7000], ['free', 0]]);
+  assert.deepStrictEqual(s.rows.map((x) => [x.status, x.cost]), [['tessie', 15000], ['free', 0], ['manual', 7000]]);
   assert.strictEqual(s.chargeCost, 22000);
+  assert.strictEqual(s.needsReview, 0);
 });
 
 test('전비는 배터리 % 감소 × 용량 기준', () => {
@@ -56,6 +57,8 @@ test('전비는 배터리 % 감소 × 용량 기준', () => {
   // 1구간: 225km, (70-20)% × 90 = 45 kWh -> 5.0
   assert.strictEqual(segs.length, 2);
   assert.ok(Math.abs(segs[0].dist / segs[0].kwh - 5) < 1e-9);
+  // 충전 손실 포함: 첫 충전 사용 50 / 충전 45 -> 45 kWh × 50/45 = 50 kWh -> 4.5 km/kWh
+  assert.ok(Math.abs(segs[0].dist / segs[0].kwhWall - 4.5) < 1e-9);
   // 2구간: 100km, (42-30)% × 89.9
   assert.ok(Math.abs(segs[1].kwh - 0.12 * 89.9) < 1e-9);
   const w = C.efficiencyBuckets(segs, 'week');

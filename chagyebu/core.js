@@ -164,35 +164,18 @@
   const TYPE_LABEL = { home: '집', super: '슈퍼차저', fast: '급속', slow: '완속(외부)' };
 
   // ---------- 비용 결정 ----------
-  // status: 'manual'(직접 입력·잠금) | 'free'(무료) | 'tessie'(Tessie 값) | 'estimate'(추정, 확인 필요)
-  function unitPrices(charges, overrides, homeNames, settings) {
-    const acc = {};
-    for (const r of charges) {
-      const o = overrides[r.key] || {};
-      let cost = null;
-      if (o.status === 'manual') cost = o.cost;
-      else if (o.status === 'free') continue;
-      else if (r.cost > 0) cost = r.cost;
-      if (!(cost > 0) || !(r.used > 0)) continue;
-      const t = chargeType(r, homeNames);
-      acc[t] = acc[t] || { cost: 0, kwh: 0 };
-      acc[t].cost += cost; acc[t].kwh += r.used;
-    }
-    const fb = (settings && settings.fallbackPrice) || {};
-    const out = {};
-    for (const t of ['home', 'super', 'fast', 'slow']) {
-      out[t] = acc[t] && acc[t].kwh > 0 ? acc[t].cost / acc[t].kwh : (fb[t] || 350);
-    }
-    return out;
-  }
-
-  function resolveCost(r, overrides, prices, homeNames) {
+  // status: 'manual'(직접 입력·잠금) | 'free'(무료) | 'tessie'(Tessie 값) | 'rate'(슈퍼차저 단가 × 사용량) | 'missing'(비용 미입력)
+  // 슈퍼차저는 충전기에서 쓴 전기(Energy Used, 충전 손실 포함) × 단가. 그 밖의 충전은 사용자가 직접 입력.
+  function resolveCost(r, overrides, settings, homeNames) {
     const o = overrides[r.key] || {};
     if (o.status === 'manual') return { cost: o.cost || 0, status: 'manual' };
     if (o.status === 'free') return { cost: 0, status: 'free' };
     if (r.cost > 0) return { cost: r.cost, status: 'tessie' };
-    const t = chargeType(r, homeNames);
-    return { cost: Math.round((r.used || r.added || 0) * prices[t]), status: 'estimate' };
+    if (chargeType(r, homeNames) === 'super') {
+      const price = (settings && settings.superPrice) || 339;
+      return { cost: Math.round((r.used || r.added || 0) * price), status: 'rate' };
+    }
+    return { cost: 0, status: 'missing' };
   }
 
   // ---------- 전비 (Efficiency) ----------
@@ -200,6 +183,7 @@
   // 구간은 "다음 충전 시작 시각" 날짜로 묶음(주행이 끝난 날)
   function segments(charges, fallbackCapacity) {
     const s = [...charges].sort((a, b) => a.start - b.start);
+    const lossAvg = lossFactor(s);
     const out = [];
     let cap = fallbackCapacity || null;
     for (let i = 0; i + 1 < s.length; i++) {
@@ -208,7 +192,10 @@
       const dist = (b.odo ?? 0) - (a.odo ?? 0);
       const drop = (a.endSoc ?? NaN) - (b.startSoc ?? NaN);
       if (!(dist > 0) || !(drop > 0) || !cap) continue;
-      out.push({ at: b.start, from: a.start, odoEnd: b.odo, dist, kwh: (drop / 100) * cap });
+      const kwh = (drop / 100) * cap;
+      // 충전 손실: 이 구간에 쓴 전기를 넣어준 충전(a)의 사용량/충전량 비율. 이상값이면 전체 평균
+      const l = a.used > 0 && a.added > 0 && a.used / a.added >= 1 && a.used / a.added < 1.5 ? a.used / a.added : (lossAvg || 1);
+      out.push({ at: b.start, from: a.start, odoEnd: b.odo, dist, kwh, kwhWall: kwh * l });
     }
     return out;
   }
@@ -224,11 +211,12 @@
     const m = new Map();
     for (const s of segs) {
       const k = f(s.at);
-      const v = m.get(k) || { key: k, dist: 0, kwh: 0 };
-      v.dist += s.dist; v.kwh += s.kwh; m.set(k, v);
+      const v = m.get(k) || { key: k, dist: 0, kwh: 0, kwhWall: 0 };
+      v.dist += s.dist; v.kwh += s.kwh; v.kwhWall += s.kwhWall; m.set(k, v);
     }
+    // eff = 충전 손실 포함(벽 기준), effBattery = 배터리 기준
     return [...m.values()].sort((a, b) => a.key.localeCompare(b.key))
-      .map((v) => ({ ...v, eff: v.kwh > 0 ? v.dist / v.kwh : null }));
+      .map((v) => ({ ...v, eff: v.kwhWall > 0 ? v.dist / v.kwhWall : null, effBattery: v.kwh > 0 ? v.dist / v.kwh : null }));
   }
 
   // 주행거리(Odometer) 기준 이동평균: 각 구간 끝에서 직전 windowKm 동안의 전비
@@ -236,7 +224,7 @@
     const out = [];
     for (let i = 0; i < segs.length; i++) {
       let d = 0, k = 0;
-      for (let j = i; j >= 0 && d < windowKm; j--) { d += segs[j].dist; k += segs[j].kwh; }
+      for (let j = i; j >= 0 && d < windowKm; j--) { d += segs[j].dist; k += segs[j].kwhWall; }
       if (d >= windowKm * 0.5) out.push({ odo: segs[i].odoEnd, at: segs[i].at, eff: d / k, dist: d });
     }
     return out;
@@ -276,10 +264,9 @@
     const charges = [...state.charges].sort((a, b) => a.start - b.start);
     const ov = state.overrides || {};
     const home = state.settings.homeNames || [];
-    const prices = unitPrices(charges, ov, home, state.settings);
-    const rows = charges.map((r) => ({ r, type: chargeType(r, home), ...resolveCost(r, ov, prices, home) }));
+    const rows = charges.map((r) => ({ r, type: chargeType(r, home), ...resolveCost(r, ov, state.settings, home) }));
     const chargeCost = rows.reduce((s, x) => s + x.cost, 0);
-    const estimateCost = rows.filter((x) => x.status === 'estimate').reduce((s, x) => s + x.cost, 0);
+    const rateCost = rows.filter((x) => x.status === 'rate').reduce((s, x) => s + x.cost, 0);
     const first = charges[0], last = charges[charges.length - 1];
     const distance = first && last ? Math.max(0, (last.odo || 0) - (first.odo || 0)) : 0;
     const expenses = state.expenses || [];
@@ -288,8 +275,10 @@
     const expenseAmort = amortizedToDate(expenses, todayYm);
     const segs = segments(charges, state.settings.capacity);
     const segDist = segs.reduce((s, x) => s + x.dist, 0), segKwh = segs.reduce((s, x) => s + x.kwh, 0);
+    const segWall = segs.reduce((s, x) => s + x.kwhWall, 0);
     const loss = lossFactor(charges);
     const effBattery = segKwh > 0 ? segDist / segKwh : null;
+    const effWall = segWall > 0 ? segDist / segWall : null;
 
     const byType = {};
     for (const x of rows) {
@@ -316,17 +305,18 @@
     const capacity = charges.filter((r) => r.capacity).map((r) => ({ odo: r.odo, at: r.start, cap: r.capacity }));
 
     return {
-      rows, prices, chargeCost, estimateCost, distance, expenseCash, expenseAmort,
+      rows, chargeCost, rateCost, distance, expenseCash, expenseAmort,
       totalCash: chargeCost + expenseCash,
       wonPerKmCharge: distance > 0 ? chargeCost / distance : null,
       wonPerKmCash: distance > 0 ? (chargeCost + expenseCash) / distance : null,
       wonPerKmAmort: distance > 0 ? (chargeCost + expenseAmort) / distance : null,
-      effBattery, effWall: effBattery ? effBattery / loss : null, loss,
+      effBattery, effWall, loss, segWall,
       segs, weekly: efficiencyBuckets(segs, 'week'), monthlyEff: efficiencyBuckets(segs, 'month'),
       rolling: rollingEfficiency(segs, state.settings.rollingKm || 300),
       byType: Object.values(byType), monthly: [...months.values()].sort((a, b) => a.month.localeCompare(b.month)),
       capacity, currentOdo: last ? last.odo : null, lastCharge: last || null,
-      needsReview: rows.filter((x) => x.status === 'estimate').length,
+      needsReview: rows.filter((x) => x.status === 'missing').length,
+      missingKwh: rows.filter((x) => x.status === 'missing').reduce((s, x) => s + (x.r.used || 0), 0),
     };
   }
 
@@ -387,7 +377,7 @@
 
   return {
     parseCsv, parseTessieCsv, fromTessieApi, fallbackKey, mergeCharges, chargeType, TYPE_LABEL,
-    unitPrices, resolveCost, segments, lossFactor, efficiencyBuckets, rollingEfficiency,
+    resolveCost, segments, lossFactor, efficiencyBuckets, rollingEfficiency,
     amortize, amortizedToDate, summarize, maintenanceStatus, scheduleAlerts, DEFAULT_MAINTENANCE,
     kstDate, kstMonth, kstWeek, kstMinuteKey, parseKst, addMonths,
   };

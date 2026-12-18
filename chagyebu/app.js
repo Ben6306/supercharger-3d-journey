@@ -20,7 +20,7 @@
       maintenance: C.DEFAULT_MAINTENANCE.map((m) => ({ ...m, lastOdo: null, lastDate: null })),
       settings: {
         token: '', vin: '', proxy: '', autoSync: true, homeNames: ['집'],
-        fallbackPrice: { home: 300, super: 400, fast: 350, slow: 350 },
+        superPrice: 339,
         rollingKm: 300, capacity: 90, taxPrepayRate: 5,
         ice: { kmPerL: 15, wonPerL: 1650 },
       },
@@ -32,7 +32,7 @@
       const s = JSON.parse(localStorage.getItem(LS_KEY));
       if (!s) return defaultState();
       const d = defaultState();
-      return { ...d, ...s, settings: { ...d.settings, ...s.settings, ice: { ...d.settings.ice, ...(s.settings || {}).ice }, fallbackPrice: { ...d.settings.fallbackPrice, ...(s.settings || {}).fallbackPrice } } };
+      return { ...d, ...s, settings: { ...d.settings, ...s.settings, ice: { ...d.settings.ice, ...(s.settings || {}).ice } } };
     } catch (e) { return defaultState(); }
   }
   let state = load();
@@ -186,7 +186,7 @@
 
   function renderDash() {
     const top = alerts().filter((a) => a.level !== 'info');
-    if (S.needsReview) top.unshift({ level: 'soon', title: `비용 확인이 필요한 충전 ${S.needsReview}건`, text: `Tessie 에 비용이 0 이거나 비어 있어 단가로 추정한 값(${won(S.estimateCost)}원)이 포함돼 있습니다. 충전 탭의 "확인 필요"에서 실제 금액을 넣거나 "무료"로 표시해 주세요.` });
+    if (S.needsReview) top.unshift({ level: 'soon', title: `비용 미입력 충전 ${S.needsReview}건`, text: `슈퍼차저가 아닌 충전 중 Tessie 비용이 없는 기록입니다 (${f1(S.missingKwh)} kWh). 충전 탭의 "비용 미입력"에서 실제 금액을 넣어 주세요. 넣기 전까지 0원으로 계산됩니다.` });
     $('alertsTop').innerHTML = top.slice(0, 3).map(alertHtml).join('');
 
     const fixed = costMode === 'cash' ? S.expenseCash : S.expenseAmort;
@@ -201,11 +201,11 @@
     const wpk = costMode === 'cash' ? S.wonPerKmCash : S.wonPerKmAmort;
     $('kpis').innerHTML = [
       ['누적 주행', `${won(S.distance)}<small> km</small>`, '첫 기록 대비'],
-      ['전비 (배터리)', `${f2(S.effBattery)}<small> km/kWh</small>`, `벽 기준 ${f2(S.effWall)} (충전 손실 ${f1((S.loss - 1) * 100)}%)`],
+      ['전비 (손실 포함)', `${f2(S.effWall)}<small> km/kWh</small>`, `배터리 기준 ${f2(S.effBattery)} · 충전 손실 ${f1((S.loss - 1) * 100)}%`],
       ['충전비 원/km', `${won(S.wonPerKmCharge)}<small> 원</small>`, '충전비 ÷ 주행거리'],
       ['전체 원/km', `${won(wpk)}<small> 원</small>`, costMode === 'cash' ? '낸 돈 기준' : '월 배분 기준'],
     ].map(([l, v, n]) => `<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div><div class="n">${n}</div></div>`).join('');
-    $('kpiNote').textContent = S.estimateCost ? `충전비에 추정 금액 ${won(S.estimateCost)}원이 포함돼 있습니다 (확인 필요).` : '모든 충전 비용이 확인됐습니다.';
+    $('kpiNote').textContent = `Tessie 비용이 0 인 슈퍼차저는 충전기 사용량(손실 포함) × ${won(state.settings.superPrice)}원/kWh 로 계산했습니다 (${won(S.rateCost)}원).${S.needsReview ? ` 비용 미입력 ${S.needsReview}건은 0원으로 들어가 있습니다.` : ''}`;
 
     // 전비
     const box = $('effChart');
@@ -213,7 +213,7 @@
       lineChart(box, S.rolling.map((p) => ({ x: p.odo, y: p.eff, label: `${Math.round(p.odo / 100) / 10}k`, tip: `Odometer ${won(p.odo)} km<br>직전 ${won(p.dist)} km 전비 <b>${f2(p.eff)}</b> km/kWh` })), { empty: `주행이 ${state.settings.rollingKm} km 의 절반 이상 쌓이면 그려집니다.` });
     } else {
       const b = effMode === 'week' ? S.weekly : S.monthlyEff;
-      lineChart(box, b.map((v, i) => ({ x: i, y: v.eff, label: effMode === 'week' ? v.key.slice(5).replace('-', '.') + '~' : v.key, tip: `${esc(v.key)}${effMode === 'week' ? ' 주' : ''}<br>주행 ${won(v.dist)} km · 소비 ${f1(v.kwh)} kWh<br>전비 <b>${f2(v.eff)}</b> km/kWh` })),
+      lineChart(box, b.map((v, i) => ({ x: i, y: v.eff, label: effMode === 'week' ? v.key.slice(5).replace('-', '.') + '~' : v.key, tip: `${esc(v.key)}${effMode === 'week' ? ' 주' : ''}<br>주행 ${won(v.dist)} km · 충전기 기준 ${f1(v.kwhWall)} kWh<br>전비 <b>${f2(v.eff)}</b> km/kWh (배터리 기준 ${f2(v.effBattery)})` })),
         { empty: effMode === 'week' ? '주가 2개 이상 쌓이면 추이가 보입니다.' : '달이 2개 이상 쌓이면 추이가 보입니다. (지금: ' + (b[0] ? `${b[0].key} ${f2(b[0].eff)} km/kWh` : '없음') + ')' });
     }
 
@@ -246,15 +246,15 @@
   }
 
   // ---------- 충전 탭 ----------
-  const STATUS_TXT = { manual: '직접 입력', free: '무료', tessie: '', estimate: '추정·확인 필요' };
+  const STATUS_TXT = { manual: '직접 입력', free: '무료', tessie: '', rate: '단가 계산', missing: '비용 미입력' };
   function renderCharges() {
     const rows = S.rows.slice().reverse();
     const cnt = (f) => rows.filter(f).length;
     const filters = [
       ['all', '전체', () => true], ['home', '집', (x) => x.type === 'home'], ['super', '슈퍼차저', (x) => x.type === 'super'],
       ['fast', '급속', (x) => x.type === 'fast'], ['slow', '완속(외부)', (x) => x.type === 'slow'],
-      ['estimate', '확인 필요', (x) => x.status === 'estimate'], ['free', '무료', (x) => x.status === 'free'],
-    ].filter(([k, , f]) => k === 'all' || k === 'estimate' || cnt(f));
+      ['missing', '비용 미입력', (x) => x.status === 'missing'], ['rate', '단가 계산', (x) => x.status === 'rate'], ['free', '무료', (x) => x.status === 'free'],
+    ].filter(([k, , f]) => k === 'all' || k === 'missing' || cnt(f));
     $('chargeFilter').innerHTML = filters.map(([k, l, f]) => `<button class="chip ${chargeFilter === k ? 'on' : ''}" data-k="${k}">${l} ${cnt(f)}</button>`).join('');
     const f = (filters.find(([k]) => k === chargeFilter) || filters[0])[2];
     $('chargeTitle').textContent = `충전 기록 ${rows.length}`;
@@ -277,7 +277,7 @@
       <input name="cost" inputmode="numeric" value="${o.status === 'manual' ? o.cost : ''}" placeholder="${won(x.cost)}">
       <label class="f">메모</label><input name="note" value="${esc(o.note || '')}">
       <div class="row" style="margin-top:14px">
-        <button class="primary" value="manual">금액 저장</button><button value="free">무료로 표시</button><button value="auto">자동(Tessie/추정)으로</button><button value="cancel">닫기</button>
+        <button class="primary" value="manual">금액 저장</button><button value="free">무료로 표시</button><button value="auto">자동(Tessie/단가)으로</button><button value="cancel">닫기</button>
       </div>`, (v, fd) => {
       if (v === 'cancel' || !v) return;
       const note = fd.get('note') || '';
@@ -391,7 +391,7 @@
     const s = state.settings;
     $('setToken').value = s.token; $('setVin').value = s.vin; $('setProxy').value = s.proxy; $('setAuto').checked = !!s.autoSync;
     $('setHome').value = (s.homeNames || []).join(', ');
-    $('fbHome').value = s.fallbackPrice.home; $('fbSuper').value = s.fallbackPrice.super; $('fbFast').value = s.fallbackPrice.fast;
+    $('setSuper').value = s.superPrice;
     $('setRoll').value = s.rollingKm; $('setTax').value = s.taxPrepayRate;
   }
   function readSettings() {
@@ -399,7 +399,7 @@
     s.token = $('setToken').value.trim(); s.vin = $('setVin').value.trim().toUpperCase(); s.proxy = $('setProxy').value.trim(); s.autoSync = $('setAuto').checked;
     s.homeNames = $('setHome').value.split(',').map((x) => x.trim()).filter(Boolean);
     const n = (id, d) => { const v = Number($(id).value); return v > 0 ? v : d; };
-    s.fallbackPrice = { ...s.fallbackPrice, home: n('fbHome', 300), super: n('fbSuper', 400), fast: n('fbFast', 350) };
+    s.superPrice = n('setSuper', 339);
     s.rollingKm = n('setRoll', 300); s.taxPrepayRate = Number($('setTax').value) || 0;
     save(); render(); toast('저장했습니다.');
   }

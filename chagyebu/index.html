@@ -60,7 +60,8 @@
   .tag { display:inline-block; font-size:11px; padding:1px 6px; border-radius:6px; background:var(--card2); color:var(--dim); margin-left:4px; vertical-align:1px; }
   .tag.manual { color:#e8eaef; }
   .tag.free { color:var(--ok); }
-  .tag.estimate { color:var(--warn); }
+  .tag.missing { color:var(--warn); }
+  .tag.rate { color:var(--s1); }
   .tag.overdue { color:var(--bad); }
   .tag.soon { color:var(--warn); }
   .tag.ok { color:var(--ok); }
@@ -124,7 +125,7 @@
           <div class="seg" id="effMode"><button data-v="week" class="on">주간</button><button data-v="month">월간</button><button data-v="roll">이동평균</button></div>
         </div>
         <div class="chart" id="effChart"></div>
-        <div class="note">전비 = 충전 사이 주행거리 ÷ (그 사이 배터리 % 감소 × 배터리 용량). 충전량을 그날로 잡지 않고 실제로 쓴 전기로 계산해서 날짜가 어긋나지 않습니다. 배터리 % 가 정수라서 짧은 구간은 오차가 있어, 주간·월간·이동평균으로만 보여줍니다.</div>
+        <div class="note">전비 = 충전 사이 주행거리 ÷ (그 사이 배터리 % 감소 × 배터리 용량 × 충전 손실 비율). 충전 손실 비율 = 충전기에서 쓴 전기 ÷ 배터리에 들어간 전기. 충전량을 그날로 잡지 않고 실제로 쓴 전기로 계산해서 날짜가 어긋나지 않습니다. 배터리 % 가 정수라서 짧은 구간은 오차가 있어, 주간·월간·이동평균으로만 보여줍니다.</div>
       </div>
       <div class="card">
         <h2>월별 비용</h2>
@@ -196,8 +197,8 @@
       <h2>계산 기준</h2>
       <label class="f">집 충전으로 볼 저장 위치 이름 (쉼표로 구분)</label>
       <input id="setHome">
-      <label class="f">비용이 없는 충전의 추정 단가 (원/kWh) — 같은 유형의 실제 기록이 있으면 그 평균을 먼저 씁니다</label>
-      <div class="row"><input id="fbHome" inputmode="numeric" placeholder="집" style="flex:1"><input id="fbSuper" inputmode="numeric" placeholder="슈퍼차저" style="flex:1"><input id="fbFast" inputmode="numeric" placeholder="급속" style="flex:1"></div>
+      <label class="f">슈퍼차저 단가 (원/kWh) — Tessie 비용이 0 인 슈퍼차저에 충전기 사용량(손실 포함) × 단가로 적용. 다른 충전은 충전 탭에서 직접 입력</label>
+      <input id="setSuper" inputmode="numeric">
       <label class="f">이동평균 구간 (km)</label>
       <input id="setRoll" inputmode="numeric">
       <label class="f">자동차세 연납 할인율 (%) — 매년 바뀌니 위택스에서 확인이 필요합니다</label>
